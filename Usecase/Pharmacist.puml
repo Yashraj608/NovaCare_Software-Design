@@ -1,0 +1,113 @@
+@startuml UC_04_PharmacistModule
+
+' ===== LIGHT THEME FOR WORD =====
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+' Actors
+skinparam actorBackgroundColor #ffffff
+skinparam actorBorderColor #000000
+skinparam actorFontColor #000000
+skinparam actorFontSize 13
+
+' Use cases
+skinparam usecaseBackgroundColor #f8f9fa
+skinparam usecaseBorderColor #000000
+skinparam usecaseFontColor #000000
+skinparam usecaseFontSize 12
+skinparam usecaseArrowColor #000000
+
+' Containers
+skinparam rectangleBackgroundColor #ffffff
+skinparam rectangleBorderColor #000000
+skinparam rectangleFontColor #000000
+
+skinparam packageBackgroundColor #ffffff
+skinparam packageBorderColor #000000
+skinparam packageFontColor #000000
+
+' Title
+skinparam TitleFontColor #000000
+
+title NovaCare - Use Case Diagram\nModule 4: Pharmacist Module
+
+' ── Actors ─────────────────────────────
+actor "Pharmacist" as Pharmacist
+actor "Django Auth\nSystem" as DjangoAuth
+
+' ── System Boundary ────────────────────
+rectangle "Pharmacist Module" {
+
+  package "Authentication" {
+    usecase "Login" as UC_LOGIN
+    usecase "Logout" as UC_LOGOUT
+    usecase "Validate Credentials" as UC_CRED
+    usecase "Redirect to\nDashboard" as UC_REDIR
+  }
+
+  package "Dashboard" {
+    usecase "View Dashboard" as UC_DASH
+    usecase "View Low Stock Alerts" as UC_LOWSTK
+  }
+
+  package "Inventory Management" {
+    usecase "List Inventory"        as UC_LIST
+    usecase "Add Medicine"          as UC_ADD
+    usecase "Edit Medicine"         as UC_EDIT
+    usecase "Delete Medicine"       as UC_DEL
+    usecase "Update Stock"          as UC_STOCK
+  }
+
+  package "POS Billing" {
+    usecase "Process Sale"          as UC_POS
+    usecase "Generate Bill"         as UC_BILL
+    usecase "Deduct Stock"          as UC_DEDUCT
+  }
+
+}
+
+' ── Associations ───────────────────────
+Pharmacist --> UC_LOGIN
+Pharmacist --> UC_LOGOUT
+Pharmacist --> UC_DASH
+Pharmacist --> UC_LIST
+Pharmacist --> UC_ADD
+Pharmacist --> UC_EDIT
+Pharmacist --> UC_DEL
+Pharmacist --> UC_STOCK
+Pharmacist --> UC_POS
+
+' ── include ───────────────────────────
+UC_LOGIN ..> UC_CRED
+UC_LOGIN ..> UC_REDIR
+UC_DASH  ..> UC_LOWSTK
+UC_POS   ..> UC_BILL
+UC_POS   ..> UC_DEDUCT
+
+' ── extend ────────────────────────────
+UC_STOCK ..> UC_LIST
+
+' ── External system ───────────────────
+UC_CRED --> DjangoAuth : authenticate()
+
+' ── Notes (clean + readable) ──────────
+note right of UC_DASH
+Shows totals, recent bills,
+and low stock alerts
+end note
+
+note right of UC_ADD
+Add medicine details:
+name, price, stock, expiry, etc.
+end note
+
+note bottom of UC_POS
+Processes sale with selected medicines
+Ensures quantity ≤ available stock
+end note
+
+note right of UC_DEDUCT
+Updates stock after successful billing
+end note
+
+@enduml

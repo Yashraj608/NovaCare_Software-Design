@@ -1,0 +1,110 @@
+@startuml UC_05_AdminModule
+
+' ===== LIGHT THEME FOR WORD DOCUMENT =====
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+' Actors
+skinparam actorBackgroundColor #ffffff
+skinparam actorBorderColor #000000
+skinparam actorFontColor #000000
+skinparam actorFontSize 13
+
+' Use cases
+skinparam usecaseBackgroundColor #f8f9fa
+skinparam usecaseBorderColor #000000
+skinparam usecaseFontColor #000000
+skinparam usecaseFontSize 12
+skinparam usecaseArrowColor #000000
+
+' Packages / rectangles
+skinparam rectangleBackgroundColor #ffffff
+skinparam rectangleBorderColor #000000
+skinparam rectangleFontColor #000000
+
+skinparam packageBackgroundColor #ffffff
+skinparam packageBorderColor #000000
+skinparam packageFontColor #000000
+
+' Title
+skinparam TitleFontColor #000000
+
+title NovaCare - Use Case Diagram\nModule 5: Admin / Staff Module
+
+actor "Admin / Staff\n(is_staff=True)" as Admin
+actor "Django Auth\nSystem" as DjangoAuth
+actor "Django Admin\nFramework" as DjangoAdmin
+
+rectangle "Admin / Staff Module" {
+
+  package "Authentication" {
+    usecase "Login\n(@staff_member_required)" as UC_LOGIN
+    usecase "Logout" as UC_LOGOUT
+    usecase "Validate Credentials\n& Staff Flag" as UC_CRED
+  }
+
+  package "Doctor Management" {
+    usecase "Add Doctor" as UC_ADDDOC
+    usecase "Create User Account\n(is_doctor=True)" as UC_CRTUSER
+    usecase "Create Doctor Profile" as UC_CRTDOC
+    usecase "Edit Doctor Profile" as UC_EDITDOC
+    usecase "Delete Doctor" as UC_DELDOC
+    usecase "Cascade Delete\nUser & Appointments" as UC_CASCADE
+  }
+
+  package "System Management" {
+    usecase "Manage Departments\n(via Admin)" as UC_DEPT
+    usecase "Manage Services\n(via Admin)" as UC_SVC
+  }
+
+  package "Django Admin Panel (/admin/)" {
+    usecase "Access Django\nAdmin Panel" as UC_ADMIN
+    usecase "Manage All Registered\nModels" as UC_MODELS
+  }
+
+}
+
+Admin --> UC_LOGIN
+Admin --> UC_LOGOUT
+Admin --> UC_ADDDOC
+Admin --> UC_EDITDOC
+Admin --> UC_DELDOC
+Admin --> UC_DEPT
+Admin --> UC_SVC
+Admin --> UC_ADMIN
+
+UC_LOGIN  ..> UC_CRED    : <<include>>
+UC_ADDDOC ..> UC_CRTUSER : <<include>>
+UC_ADDDOC ..> UC_CRTDOC  : <<include>>
+UC_DELDOC ..> UC_CASCADE : <<include>>
+UC_ADMIN  ..> UC_MODELS  : <<include>>
+
+UC_DEPT ..> UC_ADMIN  : <<extend>>
+UC_SVC  ..> UC_ADMIN  : <<extend>>
+
+UC_CRED  --> DjangoAuth  : authenticate()
+UC_ADMIN --> DjangoAdmin : Admin session
+UC_MODELS --> DjangoAdmin : CRUD operations
+
+note right of UC_LOGIN
+@staff_member_required applied
+Non-staff users redirected to login
+end note
+
+note right of UC_ADDDOC
+Atomic creation:
+User + Doctor profile
+Both must succeed
+end note
+
+note bottom of UC_DELDOC
+Deletes user + doctor + appointments
+Irreversible operation
+end note
+
+note right of UC_ADMIN
+Manages all registered models
+across multiple apps
+end note
+
+@enduml

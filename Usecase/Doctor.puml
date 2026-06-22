@@ -1,0 +1,112 @@
+@startuml UC_03_DoctorModule
+
+' ===== LIGHT THEME FOR WORD =====
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+' Actors
+skinparam actorBackgroundColor #ffffff
+skinparam actorBorderColor #000000
+skinparam actorFontColor #000000
+skinparam actorFontSize 13
+
+' Use cases
+skinparam usecaseBackgroundColor #f8f9fa
+skinparam usecaseBorderColor #000000
+skinparam usecaseFontColor #000000
+skinparam usecaseFontSize 12
+skinparam usecaseArrowColor #000000
+
+' Containers
+skinparam rectangleBackgroundColor #ffffff
+skinparam rectangleBorderColor #000000
+skinparam rectangleFontColor #000000
+
+skinparam packageBackgroundColor #ffffff
+skinparam packageBorderColor #000000
+skinparam packageFontColor #000000
+
+' Title
+skinparam TitleFontColor #000000
+
+title NovaCare - Use Case Diagram\nModule 3: Doctor Module
+
+' ── Actors ─────────────────────────────
+actor "Doctor" as Doctor
+actor "Django Auth\nSystem" as DjangoAuth
+
+' ── System Boundary ────────────────────
+rectangle "Doctor Module" {
+
+  package "Authentication" {
+    usecase "Login" as UC_LOGIN
+    usecase "Logout" as UC_LOGOUT
+    usecase "Validate Credentials" as UC_CRED
+    usecase "Redirect to\nDashboard" as UC_REDIR
+  }
+
+  package "Appointments" {
+    usecase "View Dashboard"       as UC_DDASH
+    usecase "Approve Appointment"  as UC_APPROVE
+    usecase "Cancel Appointment"   as UC_CANCEL
+  }
+
+  package "Consultation Records" {
+    usecase "Add Consultation Notes"     as UC_NOTES
+    usecase "Record Diagnosis\n& Prescription" as UC_DIAG
+    usecase "Add Test Remarks"           as UC_TEST
+    usecase "Mark Appointment Completed" as UC_DONE
+  }
+
+  package "Patient History" {
+    usecase "View Medical History" as UC_HIST
+  }
+
+}
+
+' ── Associations ───────────────────────
+Doctor --> UC_LOGIN
+Doctor --> UC_LOGOUT
+Doctor --> UC_DDASH
+Doctor --> UC_APPROVE
+Doctor --> UC_CANCEL
+Doctor --> UC_NOTES
+Doctor --> UC_HIST
+
+' ── include ───────────────────────────
+UC_LOGIN ..> UC_CRED
+UC_LOGIN ..> UC_REDIR
+UC_NOTES ..> UC_DIAG
+UC_NOTES ..> UC_TEST
+UC_NOTES ..> UC_DONE
+
+' ── External system ───────────────────
+UC_CRED --> DjangoAuth : authenticate()
+
+' ── Notes (clean + readable) ──────────
+note right of UC_DDASH
+Shows doctor appointments
+ordered by date and time
+end note
+
+note right of UC_APPROVE
+Sets status = Confirmed
+(only if Pending)
+end note
+
+note right of UC_CANCEL
+Sets status = Cancelled
+end note
+
+note bottom of UC_NOTES
+Adds diagnosis, prescription,
+and test remarks
+Marks appointment completed
+end note
+
+note right of UC_HIST
+Shows completed patient history
+sorted by latest first
+end note
+
+@enduml

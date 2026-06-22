@@ -1,0 +1,223 @@
+@startuml SD_01_Patient
+
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+skinparam sequenceArrowThickness 1
+skinparam sequenceArrowColor #000000
+
+skinparam sequenceLifeLineBorderColor #000000
+skinparam sequenceLifeLineBackgroundColor #ffffff
+
+skinparam participantBackgroundColor #f8f9fa
+skinparam participantBorderColor #000000
+skinparam participantFontColor #000000
+skinparam participantFontSize 12
+
+skinparam actorBackgroundColor #ffffff
+skinparam actorBorderColor #000000
+skinparam actorFontColor #000000
+
+skinparam sequenceGroupBackgroundColor #ffffff
+skinparam sequenceGroupBorderColor #000000
+skinparam sequenceGroupFontColor #000000
+
+skinparam noteBorderColor #000000
+skinparam noteBackgroundColor #ffffff
+skinparam noteFontColor #000000
+
+skinparam TitleFontColor #000000
+title NovaCare — SD-1: Patient Sequence Diagram
+
+actor       "Patient\n(Browser)"         as P
+participant "URL Router"                  as R
+participant "AccountsView\naccounts/views.py" as AV
+participant "AppointmentView\nappointments/views.py" as APV
+participant "PharmacyView\npharmacy/views.py" as PV
+participant "DjangoAuth\ndjango.contrib.auth" as DA
+database    "Database\nSQLite3"           as DB
+
+== Part 1: Registration ==
+
+P  ->  R  : POST /accounts/register/\n{ username, email, password,\n  first_name, last_name }
+R  ->  AV : register_view(request)
+AV ->  DB : SELECT * FROM accounts_user\nWHERE username = ?
+
+alt Username already exists
+  DB --> AV : row found
+  AV --> P  : render register.html\n+ error: "Username already taken"
+else Username available
+  DB --> AV : empty result
+  AV ->  DA : User.objects.create_user(\n  username, email, password,\n  first_name, last_name,\n  is_patient = True )
+  DA ->  DB : INSERT INTO accounts_user (...)
+  DB --> DA : user created (id = N)
+  DA --> AV : user object
+  AV ->  DB : INSERT INTO accounts_patient\n( user_id = N )
+  DB --> AV : patient profile created
+  AV ->  DA : login(request, user)
+  DA ->  DB : INSERT INTO django_session (...)
+  DB --> DA : session saved
+  AV --> P  : 302 → /accounts/patient-dashboard/
+end
+
+|||
+
+== Part 2: Login ==
+
+P  ->  R  : POST /accounts/login/\n{ username, password }
+R  ->  AV : login_view(request)
+AV ->  DA : authenticate(request, username, password)
+DA ->  DB : SELECT accounts_user\nWHERE username = ?\nVALIDATE password hash
+
+alt Invalid credentials
+  DB --> DA : no match
+  DA --> AV : None
+  AV --> P  : render login.html\n+ error: "Invalid credentials"
+else Valid credentials
+  DB --> DA : user row
+  DA --> AV : user object
+  AV ->  DA : login(request, user)
+  DA ->  DB : INSERT/UPDATE django_session
+  DB --> DA : session set
+  AV --> P  : 302 → /accounts/patient-dashboard/
+end
+
+|||
+
+== Part 3: View Patient Dashboard ==
+
+P  ->  R  : GET /accounts/patient-dashboard/
+R  ->  AV : patient_dashboard(request)
+AV ->  DB : SELECT * FROM appointments_appointment\nWHERE patient_id = ?\nORDER BY date DESC, time DESC
+DB --> AV : appointment list
+AV --> P  : render patient_dashboard.html\n( all appointments + status )
+
+|||
+
+== Part 4: Book Appointment ==
+
+P  ->  R  : GET /appointments/book/
+R  ->  APV : book_appointment(request) [GET]
+APV ->  DB : SELECT accounts_doctor.*,\naccounts_user.first_name,\naccounts_department.name\nFROM accounts_doctor\nJOIN accounts_user ON user_id\nJOIN accounts_department ON dept_id
+DB --> APV : doctor list
+APV --> P  : render book.html\n( doctor list, date/time pickers, symptoms )
+
+loop Until slot confirmed (no conflict)
+  P  ->  R  : POST /appointments/book/\n{ doctor_id, date, time, symptoms }
+  R  ->  APV : book_appointment(request) [POST]
+  APV ->  DB : SELECT COUNT(*)\nFROM appointments_appointment\nWHERE doctor_id=? AND date=? AND time=?
+
+  alt Slot already taken
+    DB --> APV : count > 0
+    APV --> P  : render book.html\n+ error: "Slot already taken.\nChoose a different time."
+  else Slot available
+    DB --> APV : count = 0
+    APV ->  DB : INSERT INTO appointments_appointment (\n  patient_id, doctor_id,\n  date, time, symptoms,\n  status='Pending', is_paid=False )
+    DB --> APV : appointment created (id = N)
+    APV --> P  : 302 → /accounts/patient-dashboard/\n+ success: "Appointment booked!"
+  end
+end
+
+|||
+
+== Part 5: Browse Medicines & Manage Cart ==
+
+P  ->  R  : GET /pharmacy/public/?search=...
+R  ->  PV : public_medicine_list(request)
+PV ->  DB : SELECT * FROM pharmacy_medicine\nWHERE name ILIKE '%search%'
+DB --> PV : medicine list
+PV --> P  : render public_medicine_list.html
+
+P  ->  R  : POST /pharmacy/cart/add//\n{ quantity: N }
+R  ->  PV : add_to_cart(request, medicine_id)
+PV ->  DB : SELECT stock_quantity FROM pharmacy_medicine WHERE id=?
+DB --> PV : medicine object
+
+alt Out of stock
+  PV --> P  : error: "Out of stock"
+else In stock
+  PV ->  DB : SELECT * FROM pharmacy_patientcart\nWHERE patient_id=? [get_or_create]
+  DB --> PV : cart object
+  PV ->  DB : SELECT * FROM pharmacy_patientcartitem\nWHERE cart_id=? AND medicine_id=?
+
+  alt Already in cart
+    DB --> PV : existing item
+    PV ->  PV : new_qty = existing + requested
+    alt new_qty > stock
+      PV --> P  : error: "Exceeds available stock"
+    else OK
+      PV ->  DB : UPDATE pharmacy_patientcartitem\nSET quantity = new_qty WHERE id=?
+      DB --> PV : updated
+      PV --> P  : 302 → /pharmacy/cart/ + "Cart updated"
+    end
+  else Not in cart
+    DB --> PV : not found
+    PV ->  DB : INSERT INTO pharmacy_patientcartitem\n( cart_id, medicine_id, quantity=N )
+    DB --> PV : item created
+    PV --> P  : 302 → /pharmacy/cart/ + "Added to cart"
+  end
+end
+
+P  ->  R  : GET /pharmacy/cart/
+R  ->  PV : view_cart(request)
+PV ->  DB : SELECT pci.*, m.name, m.price\nFROM pharmacy_patientcartitem pci\nJOIN pharmacy_medicine m ON medicine_id\nWHERE cart_id=?
+DB --> PV : cart items
+PV --> P  : render cart.html ( items, subtotals, total preview )
+
+opt Patient removes an item
+  P  ->  R  : POST /pharmacy/cart/remove//
+  R  ->  PV : remove_cart_item(request, item_id)
+  PV ->  DB : DELETE FROM pharmacy_patientcartitem WHERE id=?
+  DB --> PV : deleted
+  PV --> P  : 302 → /pharmacy/cart/ + "Item removed"
+end
+
+|||
+
+== Part 6: Unified Checkout ==
+
+P  ->  R  : GET /pharmacy/checkout/
+R  ->  PV : unified_checkout(request) [GET]
+PV ->  DB : SELECT pci.quantity, m.price\nFROM pharmacy_patientcartitem pci\nJOIN pharmacy_medicine m WHERE cart_id=?
+DB --> PV : cart items
+PV ->  DB : SELECT a.*, d.consultation_fee\nFROM appointments_appointment a\nJOIN accounts_doctor d ON doctor_id\nWHERE patient_id=? AND is_paid=False\nAND status IN ('Pending','Confirmed','Completed')
+DB --> PV : unpaid appointments
+PV ->  PV : medicine_total  = sum(qty × price)\nconsult_total  = sum(consultation_fee)\ngrand_total    = medicine_total + consult_total
+PV --> P  : render checkout.html\n( items, unpaid appts, grand total, Confirm btn )
+
+P  ->  R  : POST /pharmacy/checkout/
+R  ->  PV : unified_checkout(request) [POST]
+
+loop Re-verify stock for each cart item
+  PV ->  DB : SELECT stock_quantity\nFROM pharmacy_medicine WHERE id=?
+  DB --> PV : current stock
+  alt item.qty > stock_quantity
+    PV --> P  : error: "Insufficient stock for [medicine].\nPlease update your cart."
+  end
+end
+
+PV ->  DB : INSERT INTO pharmacy_unifiedbill (\n  patient_id, total_medicine_cost,\n  total_consultation_cost,\n  grand_total, is_paid=True )
+DB --> PV : unified bill created (id = N)
+
+loop Deduct stock for each cart item
+  PV ->  DB : UPDATE pharmacy_medicine\nSET stock_quantity = stock_quantity - item.qty\nWHERE id=?
+  DB --> PV : stock deducted
+end
+
+PV ->  DB : DELETE FROM pharmacy_patientcartitem\nWHERE cart_id=?
+DB --> PV : cart cleared
+
+loop Mark each unpaid appointment as paid
+  PV ->  DB : UPDATE appointments_appointment\nSET is_paid = True WHERE id=?
+  DB --> PV : updated
+end
+
+PV --> P  : 302 → / + "Payment successful! Bill #N generated."
+note right of P
+  UnifiedBill saved (is_paid=True)
+  Cart fully cleared
+  All unpaid appointments → is_paid=True
+  Stock deducted for every medicine sold
+end note
+
+@enduml

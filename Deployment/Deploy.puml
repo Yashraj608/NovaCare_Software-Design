@@ -1,0 +1,113 @@
+@startuml NovaCare_DeploymentDiagram
+
+' ===== LIGHT THEME FOR WORD =====
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+skinparam nodeBackgroundColor #f8f9fa
+skinparam nodeBorderColor #000000
+skinparam nodeFontColor #000000
+
+skinparam componentBackgroundColor #ffffff
+skinparam componentBorderColor #000000
+skinparam componentFontColor #000000
+
+skinparam databaseBackgroundColor #ffffff
+skinparam databaseBorderColor #000000
+skinparam databaseFontColor #000000
+
+skinparam arrowColor #000000
+skinparam TitleFontColor #000000
+
+title NovaCare Hospital Management System - Deployment Architecture
+
+' ─────────────────────────────
+' CLIENT NODE
+' ─────────────────────────────
+node "Client Device" as ClientNode {
+  component "Web Browser\n(Chrome / Firefox / Safari)" as Browser
+}
+
+' ─────────────────────────────
+' APPLICATION SERVER
+' ─────────────────────────────
+node "Application Server" as AppServer {
+
+  node "Python Runtime" as PyEnv {
+
+    component "manage.py\n(CLI Tools)" as ManagePy
+
+    node "Django Framework" as DjangoFW {
+
+      component "WSGI / ASGI Handler" as WSGI
+
+      node "Middleware" as MW {
+        component "Security Middleware"
+        component "Session Middleware"
+        component "Authentication Middleware"
+        component "CSRF Middleware"
+      }
+
+      node "URL Routing Layer" as URLLayer {
+        component "core urls"
+        component "accounts urls"
+        component "appointments urls"
+        component "pharmacy urls"
+        component "admin urls"
+      }
+
+      node "Views Layer" as ViewsLayer {
+        component "core views"
+        component "accounts views"
+        component "appointments views"
+        component "pharmacy views"
+      }
+
+      node "ORM Layer" as ORM {
+        component "Django Models"
+      }
+
+      node "Template Engine" as Tpl {
+        component "HTML Templates"
+      }
+
+      node "Auth System" as AuthFW {
+        component "Django Auth"
+        component "Sessions"
+        component "Password Validation"
+      }
+
+    }
+  }
+
+  node "Static Files Server" as StaticSrv {
+    component "CSS / JS / Images"
+  }
+
+  node "Media Files Server" as MediaSrv {
+    component "Uploads"
+  }
+
+  database "SQLite3 Database" as DB
+
+}
+
+' ─────────────────────────────
+' DEPLOYMENT FLOW
+' ─────────────────────────────
+Browser --> WSGI
+WSGI --> MW
+MW --> URLLayer
+URLLayer --> ViewsLayer
+ViewsLayer --> ORM
+ORM --> DB
+
+ViewsLayer --> Tpl
+Tpl --> Browser
+
+StaticSrv --> Browser
+MediaSrv --> Browser
+
+AuthFW --> DB
+
+@enduml

@@ -1,0 +1,221 @@
+@startuml NovaCare_Patient_Activity
+
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+skinparam ActivityBackgroundColor #f8f9fa
+skinparam ActivityBorderColor #000000
+skinparam ActivityFontColor #000000
+
+skinparam ActivityDiamondBackgroundColor #ffffff
+skinparam ActivityDiamondBorderColor #000000
+skinparam ActivityDiamondFontColor #000000
+
+skinparam ActivityStartColor #000000
+skinparam ActivityEndColor #000000
+skinparam ActivityStopColor #000000
+
+skinparam ArrowColor #000000
+
+skinparam PartitionBackgroundColor #ffffff
+skinparam PartitionBorderColor #000000
+skinparam PartitionFontColor #000000
+
+skinparam NoteBackgroundColor #ffffff
+skinparam NoteBorderColor #000000
+skinparam NoteFontColor #000000
+title NovaCare — Patient Activity Flow
+
+|#0e1320| Patient |
+
+start
+
+' ── ENTRY ──────────────────────────────────────────────────────
+:Visit NovaCare Platform;
+
+if (Has account?) then (no)
+
+  ' ── REGISTRATION ─────────────────────────────────────────────
+  :Open Registration Form;
+  note right
+    Fields: username, email,
+    password, first_name, last_name
+  end note
+
+  if (Username already exists?) then (yes)
+    #tomato:Show error: "Username already taken";
+    end
+  else (no)
+    :create_user(is_patient = True);
+    :Patient.objects.create(user = user);
+    :Auto-login session;
+  endif
+
+else (yes)
+
+  ' ── LOGIN ───────────────────────────────────────────────────
+  :Enter username + password;
+  :authenticate(request, username, password);
+
+  if (Credentials valid?) then (yes)
+    :login(request, user);
+  else (no)
+    #tomato:Show error: "Invalid credentials";
+    end
+  endif
+
+endif
+
+' ── DASHBOARD ──────────────────────────────────────────────────
+:Load Patient Dashboard;
+note right
+  Displays all appointments
+  ordered by -date, -time
+end note
+
+' ── APPOINTMENT BOOKING ────────────────────────────────────────
+if (Book new appointment?) then (yes)
+
+  :Open Appointment Booking Form;
+  :Load all available doctors;
+
+  repeat
+
+    :Select Doctor;
+    :Choose Date & Time;
+    :Enter symptoms;
+
+    if (Slot already taken?) then (yes)
+      #tomato:Show conflict error: "This slot is already taken";
+    else (no)
+      :Appointment.objects.create(
+        patient = request.user.patient_profile,
+        doctor = selected_doctor,
+        date = chosen_date,
+        time = chosen_time,
+        symptoms = entered_symptoms,
+        status = "Pending"
+      );
+      :Appointment booked successfully!;
+      :Redirect to Patient Dashboard;
+    endif
+
+  backward:Re-select date and/or time;
+  repeat while (Slot conflict exists?) is (yes)
+  -> confirmed;
+
+endif
+
+' ── PHARMACY / E-COMMERCE ──────────────────────────────────────
+if (Buy medicines?) then (yes)
+
+  :View public medicine catalogue;
+  note right
+    Paginated list: name, formula,
+    price, stock, requires_prescription
+  end note
+
+  repeat
+
+    :Select Medicine + Quantity;
+
+    if (stock_quantity > 0?) then (yes)
+      :PatientCart.objects.get_or_create(patient);
+
+      if (Medicine already in cart?) then (yes)
+        if (existing_qty + new_qty <= stock?) then (yes)
+          :cart_item.quantity += new_qty;
+          :cart_item.save();
+          :Cart updated;
+        else (no)
+          #tomato:Show error: "Exceeds available stock";
+        endif
+      else (no)
+        :PatientCartItem.objects.create(
+          cart =patient_cart,
+          medicine = selected_medicine,
+          quantity = chosen_qty
+        );
+        :Added to cart;
+      endif
+    else (no)
+      #tomato:Show: "Out of stock";
+    endif
+
+    :Continue shopping?;
+
+  repeat while (Add more items?) is (yes)
+  -> done;
+
+  ' ── CART REVIEW ────────────────────────────────────────────
+  :View Cart (cart.items.all());
+
+  if (Remove any item?) then (yes)
+    :cart_item.delete();
+    :Refresh cart view;
+  endif
+
+  ' ── UNIFIED CHECKOUT ───────────────────────────────────────
+  :Open Unified Checkout page;
+
+  note right
+    System calculates:
+    total_medicine_cost
+      = sum(item.qty x item.medicine.price)
+    unpaid_appointments
+      = Appointment.filter(patient,
+        is_paid=False,
+        status in [Pending, Confirmed, Completed])
+    total_consultation_cost = sum(doctor.consultation_fee)
+    grand_total = both combined
+  end note
+
+  :Display itemised bill preview;
+
+  if (Confirm payment?) then (yes)
+
+    :Re-verify stock for all cart items;
+
+    if (Any item quantity > stock?) then (yes)
+      #tomato:Show stock error;
+      :Redirect back to Cart;
+    else (no)
+      :UnifiedBill.objects.create(
+        patient = current_patient,
+        total_medicine_cost = medicine_total,
+        total_consultation_cost = consult_total,
+        grand_total = grand_total,
+        is_paid = True
+      );
+
+      :for each cart_item:
+        medicine.stock_quantity -= cart_item.quantity
+        medicine.save();
+
+      :cart.items.all().delete();
+
+      :for each unpaid_appointment:
+        appointment.is_paid = True
+        appointment.save();
+
+      :Payment successful! Bill ID generated;
+      :Redirect to Home;
+    endif
+
+  else (no)
+    :Abandon checkout;
+  endif
+
+endif
+
+' ── HISTORY ────────────────────────────────────────────────────
+if (View expenditure history?) then (yes)
+  :UnifiedBill.filter(patient).order_by("-date");
+  :Display all past bills with breakdowns;
+endif
+
+:Logout -> session cleared -> redirect Home;
+
+stop
+
+@enduml

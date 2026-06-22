@@ -1,0 +1,123 @@
+@startuml SD_04_Admin
+
+' ===== LIGHT THEME FOR WORD =====
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+skinparam sequenceArrowThickness 1
+skinparam sequenceArrowColor #000000
+
+skinparam sequenceLifeLineBorderColor #000000
+skinparam sequenceLifeLineBackgroundColor #ffffff
+
+skinparam participantBackgroundColor #f8f9fa
+skinparam participantBorderColor #000000
+skinparam participantFontColor #000000
+skinparam participantFontSize 12
+
+skinparam actorBackgroundColor #ffffff
+skinparam actorBorderColor #000000
+skinparam actorFontColor #000000
+
+skinparam sequenceGroupBackgroundColor #ffffff
+skinparam sequenceGroupBorderColor #000000
+skinparam sequenceGroupFontColor #000000
+
+skinparam noteBorderColor #000000
+skinparam noteBackgroundColor #ffffff
+skinparam noteFontColor #000000
+
+skinparam TitleFontColor #000000
+
+title NovaCare — SD-4: Admin / Staff Sequence Diagram
+
+actor "Admin / Staff\n(Browser)" as A
+participant "URL Router" as R
+participant "CoreView\n(core/views.py)" as CV
+participant "Django Auth" as DA
+database "Database" as DB
+
+== Login (Staff Check) ==
+
+A -> R : POST login
+R -> CV : login_view()
+CV -> DA : authenticate()
+DA -> DB : verify user
+
+alt Invalid credentials
+  DB --> DA : no match
+  DA --> CV : None
+  CV --> A : show error
+else Valid credentials
+  DB --> DA : user
+  DA --> CV : user object
+  CV -> CV : check is_staff
+
+  alt Staff user
+    CV -> DA : login()
+    DA -> DB : save session
+    CV --> A : redirect to home
+  else Not staff
+    CV --> A : access denied
+  end
+end
+
+note right of A
+Only staff users can access admin features
+end note
+
+== Add Doctor ==
+
+A -> R : GET add doctor
+R -> CV : add_doctor()
+CV -> DB : fetch departments
+CV --> A : show form
+
+A -> R : POST doctor data
+R -> CV : add_doctor()
+
+CV -> DB : check username
+
+alt Username exists
+  CV --> A : error
+else Valid
+  CV -> DA : create user
+  DA -> DB : insert user
+  CV -> DB : create doctor profile
+  CV --> A : success redirect
+end
+
+== Edit Doctor ==
+
+A -> R : GET edit doctor
+R -> CV : edit_doctor()
+CV -> DB : fetch doctor
+CV --> A : show form
+
+A -> R : POST updated data
+R -> CV : edit_doctor()
+
+alt Valid
+  CV -> DB : update user
+  CV -> DB : update doctor
+  CV --> A : success
+else Invalid
+  CV --> A : show errors
+end
+
+== Delete Doctor ==
+
+A -> R : POST delete doctor
+R -> CV : delete_doctor()
+
+CV -> DB : fetch user
+CV -> DB : delete user (cascade)
+CV --> A : success
+
+note right of DB
+Deleting user also deletes:
+- doctor profile
+- related appointments
+end note
+
+@enduml

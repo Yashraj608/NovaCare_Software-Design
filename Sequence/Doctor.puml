@@ -1,0 +1,146 @@
+@startuml SD_02_Doctor
+
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+skinparam sequenceArrowThickness 1
+skinparam sequenceArrowColor #000000
+
+skinparam sequenceLifeLineBorderColor #000000
+skinparam sequenceLifeLineBackgroundColor #ffffff
+
+skinparam participantBackgroundColor #f8f9fa
+skinparam participantBorderColor #000000
+skinparam participantFontColor #000000
+skinparam participantFontSize 12
+
+skinparam actorBackgroundColor #ffffff
+skinparam actorBorderColor #000000
+skinparam actorFontColor #000000
+
+skinparam sequenceGroupBackgroundColor #ffffff
+skinparam sequenceGroupBorderColor #000000
+skinparam sequenceGroupFontColor #000000
+
+skinparam noteBorderColor #000000
+skinparam noteBackgroundColor #ffffff
+skinparam noteFontColor #000000
+
+skinparam TitleFontColor #000000
+title NovaCare — SD-2: Doctor Sequence Diagram
+
+actor       "Doctor\n(Browser)"          as D
+participant "URL Router"                  as R
+participant "AccountsView\naccounts/views.py" as AV
+participant "AppointmentView\nappointments/views.py" as APV
+participant "DjangoAuth\ndjango.contrib.auth" as DA
+database    "Database\nSQLite3"           as DB
+
+== Part 1: Login ==
+
+D  ->  R  : POST /accounts/login/\n{ username, password }
+R  ->  AV : login_view(request)
+AV ->  DA : authenticate(request, username, password)
+DA ->  DB : SELECT accounts_user\nWHERE username=?\nVALIDATE password hash
+
+alt Invalid credentials
+  DB --> DA : no match
+  DA --> AV : None
+  AV --> D  : render login.html\n+ error: "Invalid credentials"
+else Valid credentials
+  DB --> DA : user row
+  DA --> AV : user object
+  AV ->  AV : check user.is_doctor
+
+  alt user.is_doctor == True
+    AV ->  DA : login(request, user)
+    DA ->  DB : INSERT/UPDATE django_session
+    DB --> DA : session saved
+    AV --> D  : 302 → /accounts/doctor-dashboard/
+  else Not a doctor account
+    AV --> D  : error: "Access denied"
+  end
+end
+
+|||
+
+== Part 2: Doctor Dashboard ==
+
+D  ->  R  : GET /accounts/doctor-dashboard/
+R  ->  AV : doctor_dashboard(request)
+AV ->  DB : SELECT a.*, p_user.first_name, p_user.last_name\nFROM appointments_appointment a\nJOIN accounts_patient pat ON patient_id\nJOIN accounts_user p_user ON pat.user_id\nWHERE a.doctor_id = ?\nORDER BY date ASC, time ASC
+DB --> AV : appointment list with patient info
+AV --> D  : render doctor_dashboard.html\n( appointments table:\n  patient name | date | time | status |\n  Approve / Cancel / Notes buttons )
+
+|||
+
+== Part 3: Approve Appointment ==
+
+D  ->  R  : POST /appointments/approve//
+R  ->  APV : approve_appointment(request, appointment_id)
+APV ->  DB : SELECT * FROM appointments_appointment\nWHERE id=? AND doctor_id=?
+DB --> APV : appointment object
+
+alt appointment.status == 'Pending'
+  APV ->  DB : UPDATE appointments_appointment\nSET status = 'Confirmed'\nWHERE id = ?
+  DB --> APV : rows updated: 1
+  APV --> D  : 302 → /accounts/doctor-dashboard/\n+ success: "Appointment confirmed"
+else Status is not Pending
+  APV --> D  : error: "Cannot approve — not in Pending status"
+end
+
+D  ->  R  : POST /appointments/cancel//
+R  ->  APV : cancel_appointment(request, appointment_id)
+APV ->  DB : SELECT * FROM appointments_appointment\nWHERE id=? AND doctor_id=?
+DB --> APV : appointment object
+
+alt status in ['Pending', 'Confirmed']
+  APV ->  DB : UPDATE appointments_appointment\nSET status = 'Cancelled'\nWHERE id = ?
+  DB --> APV : rows updated: 1
+  APV --> D  : 302 → /accounts/doctor-dashboard/\n+ info: "Appointment cancelled"
+else Already Completed or Cancelled
+  APV --> D  : error: "Cannot cancel this appointment"
+end
+
+|||
+
+== Part 4: Add Consultation Notes ==
+
+D  ->  R  : GET /appointments/notes//
+R  ->  APV : add_consultation_notes(request, id) [GET]
+APV ->  DB : SELECT * FROM appointments_appointment WHERE id=?
+DB --> APV : appointment object
+APV --> D  : render consultation_notes_form.html\n( disease_diagnosis | prescription | test_reports )
+
+D  ->  R  : POST /appointments/notes//\n{ disease_diagnosis, prescription, test_reports }
+R  ->  APV : add_consultation_notes(request, id) [POST]
+
+alt Form data valid
+  APV ->  DB : UPDATE appointments_appointment SET\n  disease_diagnosis = ?,\n  prescription      = ?,\n  test_reports      = ?,\n  status            = 'Completed'\nWHERE id = ?
+  DB --> APV : rows updated: 1
+  APV --> D  : 302 → /accounts/doctor-dashboard/\n+ success: "Consultation notes saved"
+  note right of D
+    Appointment is now 'Completed'.
+    Full medical record stored in DB:
+    diagnosis, prescription, test_reports.
+  end note
+else Invalid form
+  APV --> D  : render form + validation errors
+end
+
+|||
+
+== Part 5: View Patient Medical History ==
+
+D  ->  R  : GET /appointments/history//
+R  ->  APV : patient_medical_history(request, patient_id)
+APV ->  DB : SELECT a.*,\n  p_user.first_name, p_user.last_name\nFROM appointments_appointment a\nJOIN accounts_patient p ON patient_id\nJOIN accounts_user p_user ON p.user_id\nWHERE a.patient_id = ?\n  AND a.status = 'Completed'\nORDER BY date DESC, time DESC
+DB --> APV : completed appointment list
+
+alt Records found
+  APV --> D  : render patient_medical_history.html\n( chronological: date | diagnosis |\n  prescription | test_reports )
+else No completed appointments
+  APV --> D  : render page + "No history available"
+end
+
+@enduml

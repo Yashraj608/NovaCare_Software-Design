@@ -1,0 +1,152 @@
+@startuml NovaCare_ComponentDiagram
+
+' ── NovaCare Dark Theme ───────────────────────────────────────
+skinparam TitleFontColor #000000
+
+
+title NovaCare — Component Architecture
+
+' ── External Actor ─────────────────────────────────────────────
+actor "End User" as USER <<human>>
+
+' ╔══════════════════════════════════════════════════════════════╗
+' ║ PRESENTATION LAYER                                           ║
+' ╚══════════════════════════════════════════════════════════════╝
+package "Presentation Layer" <<layer>> {
+  [Browser Client] <<component>> as BC
+
+  note right of BC
+    Rendered HTML/CSS/JS
+    Entry point for all
+    HTTP/HTTPS requests
+  end note
+}
+
+' ╔══════════════════════════════════════════════════════════════╗
+' ║ APPLICATION LAYER                                            ║
+' ╚══════════════════════════════════════════════════════════════╝
+package "Application Layer" <<layer>> {
+
+  package "Django Core Infrastructure" <<subsystem>> {
+    [Django URL Router] as ROUTER
+    [Django Auth Framework] as AUTH
+    [Django ORM] as ORM
+    [Django Admin] as ADMIN
+    [Django Template Engine] as TMPL
+
+    note bottom of ROUTER
+      Routes incoming requests
+      to application modules
+    end note
+
+    note bottom of AUTH
+      Handles login, logout,
+      authentication & sessions
+    end note
+
+    note bottom of ORM
+      Converts Python queries
+      into SQL operations
+    end note
+
+    note bottom of ADMIN
+      Provides admin panel
+      for full CRUD operations
+    end note
+  }
+
+  package "Application Modules" <<subsystem>> {
+    [accounts app] as ACCT
+    [appointments app] as APPT
+    [pharmacy app] as PHRM
+    [core app] as CORE
+
+    note right of ACCT
+      User management &
+      authentication flows
+    end note
+
+    note right of APPT
+      Appointment booking
+      and scheduling logic
+    end note
+
+    note right of PHRM
+      Pharmacy system,
+      billing & inventory
+    end note
+
+    note right of CORE
+      Public pages and
+      doctor management
+    end note
+  }
+}
+
+' ╔══════════════════════════════════════════════════════════════╗
+' ║ DATA & ASSET LAYER                                           ║
+' ╚══════════════════════════════════════════════════════════════╝
+package "Data & Asset Layer" <<layer>> {
+  database "SQLite Database" as DB
+  [Static File Server] as SFS
+  [Media File Server] as MFS
+
+  note right of SFS
+    CSS, JS, Images
+  end note
+
+  note right of MFS
+    User uploaded files
+  end note
+}
+
+' ── Interfaces ─────────────────────────────────────────────────
+() "HTTP Interface"        as IHTTP
+() "Query Interface"       as IQUERY
+() "Auth Interface"        as IAUTH
+() "Render Interface"      as IRENDER
+() "SQL Interface"         as ISQL
+() "Management Interface"  as IMGT
+() "Asset Interface"       as IASSET
+
+' ── Flow Connections ───────────────────────────────────────────
+USER --> BC
+BC --> IHTTP
+IHTTP -- ROUTER
+
+ROUTER --> ACCT
+ROUTER --> APPT
+ROUTER --> PHRM
+ROUTER --> CORE
+ROUTER --> ADMIN
+
+ACCT --> IQUERY
+APPT --> IQUERY
+PHRM --> IQUERY
+CORE --> IQUERY
+ADMIN --> IQUERY
+IQUERY -- ORM
+
+ORM --> ISQL
+ISQL -- DB
+
+ACCT --> IRENDER
+APPT --> IRENDER
+PHRM --> IRENDER
+CORE --> IRENDER
+IRENDER -- TMPL
+
+TMPL --> IASSET
+IASSET -- SFS
+IASSET -- MFS
+
+ACCT --> IAUTH
+IAUTH -- AUTH
+
+ADMIN --> IMGT
+IMGT .. ACCT
+IMGT .. APPT
+IMGT .. PHRM
+IMGT .. CORE
+
+@enduml

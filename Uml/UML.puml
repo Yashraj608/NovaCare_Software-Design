@@ -1,0 +1,178 @@
+@startuml NovaCare_ClassDiagram
+
+' ===== LIGHT THEME FOR WORD =====
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+skinparam classAttributeIconSize 0
+skinparam classFontSize 12
+skinparam classBackgroundColor #f8f9fa
+skinparam classBorderColor #000000
+skinparam classHeaderBackgroundColor #e9ecef
+skinparam classFontColor #000000
+skinparam classAttributeFontColor #333333
+
+skinparam arrowColor #000000
+
+skinparam packageBackgroundColor #ffffff
+skinparam packageBorderColor #000000
+skinparam packageFontColor #000000
+
+title NovaCare - Class Diagram
+
+' ─────────────────────────────
+' PACKAGE: accounts
+' ─────────────────────────────
+package "accounts" {
+
+  abstract class AbstractUser {
+    + id : BigAutoField
+    + username : CharField
+    + email : EmailField
+    + password : CharField
+    + first_name : CharField
+    + last_name : CharField
+    + is_active : BooleanField
+    + is_staff : BooleanField
+    --
+    + get_full_name()
+    + check_password()
+  }
+
+  class User {
+    + id
+    + is_patient : Boolean
+    + is_doctor : Boolean
+    + is_pharmacist : Boolean
+  }
+
+  class Department {
+    + id
+    + name
+    + description
+  }
+
+  class Doctor {
+    + id
+    + experience_years
+    + consultation_fee
+  }
+
+  class Patient {
+    + id
+    + phone_number
+    + blood_group
+  }
+
+  class Pharmacist {
+    + id
+    + experience_years
+  }
+}
+
+' ─────────────────────────────
+' PACKAGE: appointments
+' ─────────────────────────────
+package "appointments" {
+
+  enum AppointmentStatus {
+    Pending
+    Confirmed
+    Completed
+    Cancelled
+  }
+
+  class Appointment {
+    + id
+    + date
+    + time
+    + status
+    + is_paid
+  }
+
+  Appointment --> AppointmentStatus
+}
+
+' ─────────────────────────────
+' PACKAGE: core
+' ─────────────────────────────
+package "core" {
+
+  enum ServiceType {
+    Consultation
+    Surgery
+    Pharmacy
+    LabTest
+  }
+
+  class Service {
+    + id
+    + name
+    + type
+    + is_available
+  }
+}
+
+' ─────────────────────────────
+' PACKAGE: pharmacy
+' ─────────────────────────────
+package "pharmacy" {
+
+  class Medicine {
+    + id
+    + name
+    + price
+    + stock_quantity
+  }
+
+  class PharmacyBill {
+    + id
+    + total_amount
+  }
+
+  class PharmacyBillItem {
+    + quantity
+    + price
+  }
+
+  class PatientCart {
+    + id
+  }
+
+  class PatientCartItem {
+    + quantity
+  }
+
+  class UnifiedBill {
+    + grand_total
+    + is_paid
+  }
+}
+
+' ─────────────────────────────
+' RELATIONSHIPS
+' ─────────────────────────────
+
+AbstractUser <|-- User
+
+User "1" *-- "0..1" Doctor
+User "1" *-- "0..1" Patient
+User "1" *-- "0..1" Pharmacist
+
+Department "1" o-- "0..*" Doctor
+
+Patient "1" --o "0..*" Appointment
+Doctor "1" --o "0..*" Appointment
+
+PharmacyBill "1" *-- "1..*" PharmacyBillItem
+
+Medicine "1" --o "0..*" PharmacyBillItem
+Medicine "1" --o "0..*" PatientCartItem
+
+Patient "1" *-- "1" PatientCart
+PatientCart "1" *-- "0..*" PatientCartItem
+
+Patient "1" --o "0..*" UnifiedBill
+Patient "0..*" -- "0..*" Service : avails
+
+@enduml

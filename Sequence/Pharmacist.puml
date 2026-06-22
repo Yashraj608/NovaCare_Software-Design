@@ -1,0 +1,197 @@
+@startuml SD_03_Pharmacist
+
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+skinparam sequenceArrowThickness 1
+skinparam sequenceArrowColor #000000
+
+skinparam sequenceLifeLineBorderColor #000000
+skinparam sequenceLifeLineBackgroundColor #ffffff
+
+skinparam participantBackgroundColor #f8f9fa
+skinparam participantBorderColor #000000
+skinparam participantFontColor #000000
+skinparam participantFontSize 12
+
+skinparam actorBackgroundColor #ffffff
+skinparam actorBorderColor #000000
+skinparam actorFontColor #000000
+
+skinparam sequenceGroupBackgroundColor #ffffff
+skinparam sequenceGroupBorderColor #000000
+skinparam sequenceGroupFontColor #000000
+
+skinparam noteBorderColor #000000
+skinparam noteBackgroundColor #ffffff
+skinparam noteFontColor #000000
+title NovaCare — SD-3: Pharmacist Sequence Diagram
+
+actor       "Pharmacist\n(Browser)"       as PH
+participant "URL Router"                   as R
+participant "AccountsView\naccounts/views.py" as AV
+participant "PharmacyView\npharmacy/views.py" as PV
+participant "DjangoAuth\ndjango.contrib.auth" as DA
+database    "Database\nSQLite3"            as DB
+
+== Part 1: Login ==
+
+PH ->  R  : POST /accounts/login/\n{ username, password }
+R  ->  AV : login_view(request)
+AV ->  DA : authenticate(request, username, password)
+DA ->  DB : SELECT accounts_user WHERE username=?\nVALIDATE password hash
+
+alt Invalid credentials
+  DB --> DA : no match
+  DA --> AV : None
+  AV --> PH : render login.html + error
+else Valid credentials
+  DB --> DA : user row
+  DA --> AV : user object
+  AV ->  AV : check user.is_pharmacist
+  alt user.is_pharmacist == True
+    AV ->  DA : login(request, user)
+    DA ->  DB : INSERT/UPDATE django_session
+    DB --> DA : session saved
+    AV --> PH : 302 → /pharmacy/pharmacist-dashboard/
+  else Not a pharmacist
+    AV --> PH : error: "Access denied"
+  end
+end
+
+|||
+
+== Part 2: Pharmacist Dashboard ==
+
+PH ->  R  : GET /pharmacy/pharmacist-dashboard/
+R  ->  PV : pharmacist_dashboard(request)
+PV ->  DB : SELECT COUNT(*) FROM pharmacy_medicine
+DB --> PV : total_medicines = N
+PV ->  DB : SELECT COUNT(*) FROM pharmacy_pharmacybill
+DB --> PV : total_bills = N
+PV ->  DB : SELECT * FROM pharmacy_pharmacybill\nORDER BY date DESC LIMIT 5
+DB --> PV : recent_bills
+PV ->  DB : SELECT * FROM pharmacy_medicine\nWHERE stock_quantity < 10\nORDER BY stock_quantity ASC
+DB --> PV : low_stock_medicines
+PV --> PH : render pharmacist_dashboard.html\n( stats | recent bills | low-stock alert )
+note right of PH
+  Low-stock alert panel appears
+  if any medicine has stock < 10
+end note
+
+|||
+
+== Part 3: Medicine CRUD ==
+
+' ── Add ──
+PH ->  R  : GET /pharmacy/medicines/create/
+R  ->  PV : MedicineCreateView [GET]
+PV --> PH : render medicine_form.html (blank)
+
+PH ->  R  : POST /pharmacy/medicines/create/\n{ name, formula, price, stock,\n  expiry, requires_prescription, image }
+R  ->  PV : MedicineCreateView [POST]
+alt Form valid
+  PV ->  DB : INSERT INTO pharmacy_medicine (...)
+  DB --> PV : medicine created
+  PV --> PH : 302 → /pharmacy/medicines/ + "Medicine added"
+else Form invalid
+  PV --> PH : render form + validation errors
+end
+
+' ── Edit ──
+PH ->  R  : GET /pharmacy/medicines//edit/
+R  ->  PV : MedicineUpdateView [GET]
+PV ->  DB : SELECT * FROM pharmacy_medicine WHERE id=?
+DB --> PV : medicine object
+PV --> PH : render medicine_form.html (pre-filled)
+
+PH ->  R  : POST /pharmacy/medicines//edit/\n{ updated fields }
+R  ->  PV : MedicineUpdateView [POST]
+alt Form valid
+  PV ->  DB : UPDATE pharmacy_medicine SET ...\nWHERE id=?
+  DB --> PV : updated
+  PV --> PH : 302 → /pharmacy/medicines/ + "Medicine updated"
+else Form invalid
+  PV --> PH : render form + errors
+end
+
+' ── Delete ──
+PH ->  R  : POST /pharmacy/medicines//delete/
+R  ->  PV : MedicineDeleteView [POST]
+PV ->  DB : DELETE FROM pharmacy_medicine WHERE id=?
+DB --> PV : deleted
+PV --> PH : 302 → /pharmacy/medicines/ + "Medicine deleted"
+
+|||
+
+== Part 4: Update Stock ==
+
+PH ->  R  : POST /pharmacy/medicines//stock/\n{ amount, action: 'add' or 'remove' }
+R  ->  PV : update_stock(request, medicine_id)
+PV ->  DB : SELECT stock_quantity\nFROM pharmacy_medicine WHERE id=?
+DB --> PV : current stock
+
+alt action=='remove' AND amount > stock_quantity
+  PV --> PH : error: "Cannot remove more than\navailable stock (Current: X units)"
+else Valid operation
+  alt action == 'add'
+    PV ->  DB : UPDATE pharmacy_medicine\nSET stock_quantity = stock_quantity + amount\nWHERE id=?
+  else action == 'remove'
+    PV ->  DB : UPDATE pharmacy_medicine\nSET stock_quantity = stock_quantity - amount\nWHERE id=?
+  end
+  DB --> PV : stock updated
+  PV --> PH : 302 → /pharmacy/medicines/\n+ "Stock updated successfully"
+end
+
+|||
+
+== Part 5: POS Billing ==
+
+PH ->  R  : GET /pharmacy/billing/
+R  ->  PV : billing_pos(request) [GET]
+PV ->  DB : SELECT id, name, price, stock_quantity\nFROM pharmacy_medicine ORDER BY name
+DB --> PV : medicine list
+PV --> PH : render billing_pos.html\n( patient_name input +\n  medicine multi-select + qty inputs )
+
+PH ->  R  : POST /pharmacy/billing/\n{ patient_name, medicine_ids[], quantities[] }
+R  ->  PV : billing_pos(request) [POST]
+PV ->  PV : zip(medicine_ids, quantities)\n→ selected_items list
+
+alt No medicines selected
+  PV --> PH : error: "Please select at least one medicine"
+else At least one medicine selected
+
+  PV ->  DB : INSERT INTO pharmacy_pharmacybill (\n  patient_name, pharmacist_id,\n  date, total_amount=0 )
+  DB --> PV : draft bill (id = N)
+  PV ->  PV : total_amount = 0
+
+  loop For each ( medicine_id, quantity ) pair
+    PV ->  DB : SELECT stock_quantity, price\nFROM pharmacy_medicine WHERE id=?
+    DB --> PV : medicine object
+
+    alt quantity > stock_quantity
+      PV ->  DB : DELETE FROM pharmacy_pharmacybill\nWHERE id = N
+      DB --> PV : draft bill deleted
+      PV --> PH : error: "Insufficient stock for [medicine].\n(Requested: X, Available: Y)"
+    else quantity <= stock_quantity
+      PV ->  DB : INSERT INTO pharmacy_pharmacybillitem (\n  bill_id, medicine_id,\n  quantity, price )
+      DB --> PV : bill item created
+      PV ->  DB : UPDATE pharmacy_medicine\nSET stock_quantity = stock_quantity - quantity\nWHERE id=?
+      DB --> PV : stock deducted
+      PV ->  PV : total_amount += price × quantity
+    end
+  end
+
+  PV ->  DB : UPDATE pharmacy_pharmacybill\nSET total_amount = ?\nWHERE id = N
+  DB --> PV : bill total saved
+  PV --> PH : 302 → /pharmacy/pharmacist-dashboard/\n+ "Bill created! Total: Rs." + total_amount
+  note right of PH
+    PharmacyBill saved with final total.
+    PharmacyBillItems created per line item.
+    Stock deducted for every medicine sold.
+    patient_name is free text (walk-in).
+  end note
+
+end
+
+@enduml

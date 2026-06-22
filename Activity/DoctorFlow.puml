@@ -1,0 +1,148 @@
+@startuml NovaCare_Doctor_Activity
+
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+skinparam ActivityBackgroundColor #f8f9fa
+skinparam ActivityBorderColor #000000
+skinparam ActivityFontColor #000000
+
+skinparam ActivityDiamondBackgroundColor #ffffff
+skinparam ActivityDiamondBorderColor #000000
+skinparam ActivityDiamondFontColor #000000
+
+skinparam ActivityStartColor #000000
+skinparam ActivityEndColor #000000
+skinparam ActivityStopColor #000000
+
+skinparam ArrowColor #000000
+
+skinparam PartitionBackgroundColor #ffffff
+skinparam PartitionBorderColor #000000
+skinparam PartitionFontColor #000000
+
+skinparam NoteBackgroundColor #ffffff
+skinparam NoteBorderColor #000000
+skinparam NoteFontColor #000000
+title NovaCare — Doctor Activity Flow
+
+|#0e1320| Doctor |
+
+start
+
+' ── LOGIN ──────────────────────────────────────────────────────
+:Enter username + password;
+:authenticate(request, username, password);
+
+if (Credentials valid?) then (yes)
+  if (user.is_doctor == True?) then (yes)
+    :login(request, user);
+    :Redirect to Doctor Dashboard;
+  else (no)
+    #tomato:Access denied — not a doctor account;
+    end
+  endif
+else (no)
+  #tomato:Show error: "Invalid credentials";
+  end
+endif
+
+' ── DASHBOARD ──────────────────────────────────────────────────
+:Load Doctor Dashboard;
+note right
+  Queryset:
+  doctor.appointments.all()
+  .order_by('date', 'time')
+  Displays: patient name, date,
+  time, status, symptoms
+end note
+
+' ── APPOINTMENT ACTION LOOP ────────────────────────────────────
+repeat
+
+  :Select an appointment to act on;
+
+  if (Desired action?) then (Approve)
+
+    ' ── APPROVE ───────────────────────────────────────────────
+    if (appointment.status == "Pending"?) then (yes)
+      :appointment.status = "Confirmed";
+      :appointment.save();
+      :messages.success(request,\n"Appointment confirmed");
+      :Status updated → Confirmed;
+      :Redirect to Doctor Dashboard;
+    else (no)
+      #tomato:Cannot approve — not in Pending status;
+    endif
+
+  else if (Desired action?) then (Cancel)
+
+    ' ── CANCEL ────────────────────────────────────────────────
+    if (appointment.status in\n["Pending", "Confirmed"]?) then (yes)
+      :appointment.status = "Cancelled";
+      :appointment.save();
+      :messages.info(request,\n"Appointment cancelled");
+      :Status updated → Cancelled;
+    else (no)
+      #tomato:Cannot cancel — already Completed/Cancelled;
+    endif
+
+  else if (Desired action?) then (Add Notes)
+
+    ' ── CONSULTATION NOTES ────────────────────────────────────
+    :Open consultation notes form;
+    note right
+      Form fields:
+      • disease_diagnosis (CharField)
+      • prescription (TextField)
+      • test_reports (TextField)
+    end note
+
+    if (Form is valid?) then (yes)
+      :appointment.disease_diagnosis = diagnosis;
+      :appointment.prescription      = prescription;
+      :appointment.test_reports      = test_reports;
+      :appointment.status            = "Completed";
+      :appointment.save();
+      :messages.success(request,\n"Consultation notes saved");
+      :Medical record saved → Status: Completed;
+      :Redirect to Doctor Dashboard;
+    else (no)
+      #tomato:Show form validation errors;
+      :Re-enter notes;
+    endif
+
+  else if (Desired action?) then (View Patient History)
+
+    ' ── MEDICAL HISTORY ───────────────────────────────────────
+    :Select patient_id from request;
+    :Appointment.objects.filter(
+      patient = selected_patient,
+      status  = "Completed"
+    ).order_by("-date", "-time");
+
+    if (Records found?) then (yes)
+      :Render patient_medical_history.html;
+      note right
+        Shows per-appointment:
+        • Date & time
+        • Disease diagnosis
+        • Prescription
+        • Test reports
+      end note
+      :View complete chronological record;
+    else (no)
+      :Show: "No completed appointments for this patient";
+    endif
+
+  endif
+
+repeat while (Handle more appointments?) is (yes)
+-> done;
+
+' ── END ────────────────────────────────────────────────────────
+:Logout → session cleared → redirect Home;
+
+stop
+
+@enduml

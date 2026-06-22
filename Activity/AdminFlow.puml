@@ -1,0 +1,219 @@
+@startuml NovaCare_Admin_Activity
+
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+skinparam ActivityBackgroundColor #f8f9fa
+skinparam ActivityBorderColor #000000
+skinparam ActivityFontColor #000000
+
+skinparam ActivityDiamondBackgroundColor #ffffff
+skinparam ActivityDiamondBorderColor #000000
+skinparam ActivityDiamondFontColor #000000
+
+skinparam ActivityStartColor #000000
+skinparam ActivityEndColor #000000
+skinparam ActivityStopColor #000000
+
+skinparam ArrowColor #000000
+
+skinparam PartitionBackgroundColor #ffffff
+skinparam PartitionBorderColor #000000
+skinparam PartitionFontColor #000000
+
+skinparam NoteBackgroundColor #ffffff
+skinparam NoteBorderColor #000000
+skinparam NoteFontColor #000000
+title NovaCare — Admin / Staff Activity Flow
+
+|#0e1320| Admin / Staff |
+
+start
+
+' ── AUTHENTICATION ─────────────────────────────────────────────
+:Enter username + password;
+:authenticate(request, username, password);
+
+if (Credentials valid?) then (yes)
+  if (user.is_staff == True?) then (yes)
+    :login(request, user);
+  else (no)
+    #tomato:Access denied —
+    @staff_member_required decorator blocks access;
+    end
+  endif
+else (no)
+  #tomato:Show error: "Invalid credentials";
+  end
+endif
+
+note right
+  All admin views are decorated with
+  @staff_member_required
+  which checks user.is_staff flag.
+  Non-staff users are redirected to login.
+end note
+
+' ── CHOOSE ADMIN ACTION ────────────────────────────────────────
+if (Admin action?) then (Add Doctor)
+
+  ' ══ ADD DOCTOR ═══════════════════════════════════════════════
+  :Open add_doctor form;
+  note right
+    Form fields:
+    • username, first_name, last_name
+    • email, password
+    • department (FK → Department)
+    • consultation_fee, experience_years
+    • availability (text)
+    • bio (TextField)
+    • profile_picture (ImageField)
+  end note
+
+  :Fill in all doctor details;
+
+  if (Username already exists?) then (yes)
+    #tomato:Show error: "Username already taken";
+    :Return to Add Doctor form;
+  else (no)
+    if (Form data valid?) then (yes)
+
+      ' Atomic creation — both must succeed
+      :user = User.objects.create_user(
+        username    = username,
+        first_name  = first_name,
+        last_name   = last_name,
+        email       = email,
+        password    = password,
+        is_doctor   = True
+      );
+
+      :Doctor.objects.create(
+        user              = user,
+        department        = selected_dept,
+        consultation_fee  = fee,
+        experience_years  = years,
+        availability      = avail,
+        bio               = bio,
+        profile_picture   = picture
+      );
+
+      :messages.success("Doctor added successfully");
+      :Doctor account + profile created;
+      :Redirect to Doctors list;
+
+    else (no)
+      #tomato:Show form validation errors;
+    endif
+  endif
+
+else if (Admin action?) then (Edit Doctor)
+
+  ' ══ EDIT DOCTOR ══════════════════════════════════════════════
+  :Select doctor to edit (doctor_id);
+  :Load edit_doctor form;
+  note right
+    Pre-populated with:
+    • user.first_name, user.last_name, user.email
+    • doctor.department, doctor.consultation_fee
+    • doctor.experience_years, doctor.availability
+    • doctor.bio, doctor.profile_picture
+  end note
+
+  :Modify required fields;
+
+  if (Form data valid?) then (yes)
+    :user.first_name = new_first_name;
+    :user.last_name  = new_last_name;
+    :user.email = new_email;
+    :user.save();
+
+    :doctor.department = new_dept;
+    :doctor.consultation_fee = new_fee;
+    :doctor.experience_years = new_years;
+    :doctor.availability = new_avail;
+    :doctor.bio = new_bio;
+
+    if (New profile picture uploaded?) then (yes)
+      :doctor.profile_picture = new_picture;
+    endif
+
+    :doctor.save();
+    :messages.success("Doctor updated successfully");
+    :Doctor record updated;
+    :Redirect to Doctors list;
+
+  else (no)
+    #tomato:Show form validation errors;
+  endif
+
+else if (Admin action?) then (Delete Doctor)
+
+  ' ══ DELETE DOCTOR ════════════════════════════════════════════
+  :POST request to delete-doctor//;
+
+  :Fetch user_account = doctor.user;
+
+  note right
+    Cascade behavior:
+    Deleting User cascades to:
+    • Doctor profile (OneToOne CASCADE)
+    • All appointments as doctor (FK CASCADE)
+    This is an irreversible operation.
+  end note
+
+  :user_account.delete();
+  ' Doctor profile auto-deleted by CASCADE
+
+  :messages.success("Doctor deleted successfully");
+  :User account + Doctor profile
+  deleted (CASCADE);
+  :Redirect to Doctors list;
+
+else if (Admin action?) then (Django Admin Panel)
+
+  ' ══ DJANGO ADMIN ═════════════════════════════════════════════
+  :Navigate to /admin/;
+  :Authenticate via Django Admin login;
+
+  note right
+    Django Admin provides CRUD for:
+    • accounts_department
+    • accounts_doctor
+    • accounts_patient
+    • accounts_pharmacist
+    • accounts_user
+    • core_service
+    • appointments_appointment
+    • pharmacy_medicine
+    • pharmacy_pharmacybill
+    ... and all registered models
+  end note
+
+  if (Admin task?) then (Manage Departments)
+    :Add / Edit / Delete Department records;
+    :Set name, description, icon;
+    :Departments updated;
+
+  else if (Admin task?) then (Manage Services)
+    :Add / Edit / Delete Service records;
+    :Set name, description, image, is_available;
+    :Services updated;
+
+  else if (Admin task?) then (Manage Users)
+    :View / Edit / Delete any User account;
+    :Toggle role flags, reset passwords;
+    :User records managed;
+
+  else (Other model management)
+    :Perform CRUD on any registered model;
+  endif
+
+endif
+
+' ── END ────────────────────────────────────────────────────────
+:Logout → session cleared → redirect Home;
+
+stop
+
+@enduml

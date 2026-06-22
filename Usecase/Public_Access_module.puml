@@ -1,0 +1,86 @@
+@startuml UC_01_PublicAccess
+
+' ===== LIGHT THEME FOR WORD =====
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+' Actors
+skinparam actorBackgroundColor #ffffff
+skinparam actorBorderColor #000000
+skinparam actorFontColor #000000
+skinparam actorFontSize 13
+
+' Use cases
+skinparam usecaseBackgroundColor #f8f9fa
+skinparam usecaseBorderColor #000000
+skinparam usecaseFontColor #000000
+skinparam usecaseFontSize 12
+skinparam usecaseArrowColor #000000
+
+' Containers
+skinparam rectangleBackgroundColor #ffffff
+skinparam rectangleBorderColor #000000
+skinparam rectangleFontColor #000000
+
+skinparam packageBackgroundColor #ffffff
+skinparam packageBorderColor #000000
+skinparam packageFontColor #000000
+
+' Title
+skinparam TitleFontColor #000000
+
+title NovaCare — Use Case Diagram\nModule 1: Public Access
+
+' ── Actor ─────────────────────────────
+actor "Guest\n(Unauthenticated)" as Guest
+
+' ── System Boundary ───────────────────
+rectangle "Public Access Module" {
+
+  package "Informational Pages" {
+    usecase "View Home Page"     as UC_HOME
+    usecase "View About Page"    as UC_ABOUT
+    usecase "View Contact Page"  as UC_CONTACT
+    usecase "View Branches"      as UC_BRANCHES
+    usecase "View Services"      as UC_SVC
+  }
+
+  package "Doctor Directory" {
+    usecase "Browse Doctor\nDirectory"      as UC_DOCS
+    usecase "Filter by Name"                as UC_FNAME
+    usecase "Filter by Department"          as UC_FDEPT
+  }
+
+  package "Public Pharmacy" {
+    usecase "Browse Pharmacy\nCatalogue"    as UC_PHARMA
+    usecase "Search Medicines"              as UC_SRCH
+  }
+
+}
+
+' ── Associations ───────────────────────
+Guest --> UC_HOME
+Guest --> UC_ABOUT
+Guest --> UC_CONTACT
+Guest --> UC_BRANCHES
+Guest --> UC_SVC
+Guest --> UC_DOCS
+Guest --> UC_PHARMA
+
+' ── extend ────────────────────────────
+UC_DOCS   ..> UC_FNAME
+UC_DOCS   ..> UC_FDEPT
+UC_PHARMA ..> UC_SRCH
+
+' ── Notes (cleaned) ───────────────────
+note bottom of UC_DOCS
+Doctors listing with
+optional search & department filter
+end note
+
+note bottom of UC_PHARMA
+Medicine catalogue with
+optional search functionality
+end note
+
+@enduml

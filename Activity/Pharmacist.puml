@@ -1,0 +1,204 @@
+@startuml NovaCare_Pharmacist_Activity
+
+skinparam backgroundColor #ffffff
+skinparam shadowing false
+
+skinparam ActivityBackgroundColor #f8f9fa
+skinparam ActivityBorderColor #000000
+skinparam ActivityFontColor #000000
+
+skinparam ActivityDiamondBackgroundColor #ffffff
+skinparam ActivityDiamondBorderColor #000000
+skinparam ActivityDiamondFontColor #000000
+
+skinparam ActivityStartColor #000000
+skinparam ActivityEndColor #000000
+skinparam ActivityStopColor #000000
+
+skinparam ArrowColor #000000
+
+skinparam PartitionBackgroundColor #ffffff
+skinparam PartitionBorderColor #000000
+skinparam PartitionFontColor #000000
+
+skinparam NoteBackgroundColor #ffffff
+skinparam NoteBorderColor #000000
+skinparam NoteFontColor #000000
+title NovaCare — Pharmacist Activity Flow
+
+|#0e1320| Pharmacist |
+
+start
+
+' ── LOGIN ──────────────────────────────────────────────────────
+:Enter username + password;
+:authenticate(request, username, password);
+
+if (Credentials valid?) then (yes)
+  if (user.is_pharmacist == True?) then (yes)
+    :login(request, user);
+    :Redirect to Pharmacist Dashboard;
+  else (no)
+    #tomato:Access denied — not a pharmacist account;
+    end
+  endif
+else (no)
+  #tomato:Show error: "Invalid credentials";
+  end
+endif
+
+' ── DASHBOARD ──────────────────────────────────────────────────
+:Load Pharmacist Dashboard;
+note right
+  Dashboard aggregates:
+  • total_medicines  = Medicine.objects.count()
+  • total_bills      = PharmacyBill.objects.count()
+  • recent_bills     = PharmacyBill.order_by('-date')[:5]
+  • low_stock        = Medicine.filter(stock_quantity__lt=10)
+end note
+
+if (Low stock medicines detected?) then (yes)
+  :Display low-stock alert panel (medicines with stock < 10 units);
+endif
+
+' ── CHOOSE WORKFLOW ────────────────────────────────────────────
+if (Workflow?) then (Manage Inventory)
+
+  if (Inventory action?) then (Add Medicine)
+
+    :Open MedicineCreateView form;
+    note right
+      Fields: name, formula,
+      usage_instructions, manufacturer,
+      price, stock_quantity, expiry_date,
+      requires_prescription, image
+    end note
+
+    if (Form valid?) then (yes)
+      :Medicine.objects.create(...);
+      :messages.success("Medicine added");
+      :New medicine saved to inventory;
+      :Redirect to Medicine List;
+    else (no)
+      #tomato:Show form validation errors;
+    endif
+
+  else if (Inventory action?) then (Edit Medicine)
+
+    :Load MedicineUpdateView (pk=medicine_id);
+    :Pre-populate form with existing data;
+    :Edit required fields;
+
+    if (Form valid?) then (yes)
+      :medicine.save();
+      :messages.success("Medicine updated");
+      :Medicine record updated;
+      :Redirect to Medicine List;
+    else (no)
+      #tomato:Show form validation errors;
+    endif
+
+  else if (Inventory action?) then (Delete Medicine)
+
+    :Load MedicineDeleteView (pk=medicine_id);
+    :Display confirmation prompt;
+
+    if (Confirm delete?) then (yes)
+      :medicine.delete();
+      :messages.success("Medicine deleted");
+      :Medicine removed from inventory;
+      :Redirect to Medicine List;
+    else (no)
+      :Cancel → back to Medicine List;
+    endif
+
+  else if (Inventory action?) then (Update Stock)
+
+    :Open update_stock form;
+    note right
+      Fields:
+      • amount (positive integer)
+      • action ("add" or "remove")
+    end note
+
+    :Enter amount + select action;
+
+    if (action == "remove") then (yes)
+      if (amount > medicine.stock_quantity?) then (yes)
+        #tomato:Show error:
+        "Cannot remove more than available stock (current: X units)";
+      else (no)
+        :medicine.stock_quantity -= amount;
+        :medicine.save();
+        :Stock decreased by amount units;
+        :Redirect to Medicine List;
+      endif
+    else (action == "add")
+      :medicine.stock_quantity += amount;
+      :medicine.save();
+      :Stock increased by amount units;
+      :Redirect to Medicine List;
+    endif
+
+  endif
+
+else if (Workflow?) then (POS Billing)
+
+  :Open POS Billing form (billing_pos);
+  note right
+    Form inputs:
+    • patient_name
+    • medicine_ids[]
+    • quantities[]
+  end note
+
+  :Enter patient name;
+  :Select medicines + quantities;
+
+  if (At least one medicine selected?) then (yes)
+
+    :Create draft PharmacyBill(
+      patient_name = entered_name,
+      pharmacist   = request.user.pharmacist_profile,
+      total_amount = 0
+    );
+
+    :Initialize total_amount = 0;
+
+    :for each (medicine_id, quantity) pair;
+
+    if (quantity > medicine.stock_quantity?) then (yes)
+      #tomato:Show stock error:
+      "Insufficient stock for medicine";
+      :bill.delete();
+      end
+    else (no)
+      :PharmacyBillItem.objects.create(
+        bill     = draft_bill,
+        medicine = medicine,
+        quantity = quantity,
+        price    = medicine.price
+      );
+      :medicine.stock_quantity -= quantity;
+      :medicine.save();
+      :total_amount += medicine.price × quantity;
+    endif
+
+    :bill.total_amount = total_amount;
+    :bill.save();
+    :messages.success("Bill created!");
+    :Bill saved + stock deducted;
+    :Redirect to Pharmacist Dashboard;
+
+  else (no)
+    #tomato:Show error: "Please select at least one medicine";
+  endif
+
+endif
+
+' ── END ────────────────────────────────────────────────────────
+:Logout → session cleared → redirect Home;
+
+stop
+
+@enduml
